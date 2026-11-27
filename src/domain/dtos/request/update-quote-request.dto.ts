@@ -1,3 +1,4 @@
+import { parseQuoteDate, parseRequestedQuoteValidity } from "../../utils/quote-validity";
 import { parseCustomerReference } from "../../utils/customer-reference";
 import {
   Currency,
@@ -17,6 +18,7 @@ interface UpdateQuoteRequestDtoProps {
   customerReference?: string | null;
   commercialConditions?: string | null;
   validityDays?: number;
+  validUntil?: Date;
   origin?: QuoteOrigin;
   captureMethod?: QuoteCaptureMethod;
   originalQuoteDate?: Date | null;
@@ -36,6 +38,7 @@ export class UpdateQuoteRequestDto {
   public readonly customerReference?: string | null;
   public readonly commercialConditions?: string | null;
   public readonly validityDays?: number;
+  public readonly validUntil?: Date;
   public readonly origin?: QuoteOrigin;
   public readonly captureMethod?: QuoteCaptureMethod;
   public readonly originalQuoteDate?: Date | null;
@@ -54,6 +57,7 @@ export class UpdateQuoteRequestDto {
     this.customerReference = props.customerReference;
     this.commercialConditions = props.commercialConditions;
     this.validityDays = props.validityDays;
+    this.validUntil = props.validUntil;
     this.origin = props.origin;
     this.captureMethod = props.captureMethod;
     this.originalQuoteDate = props.originalQuoteDate;
@@ -145,13 +149,8 @@ export class UpdateQuoteRequestDto {
       return ["commercialConditions must not exceed 5000 characters."];
     }
 
-    let validityDays: number | undefined;
-    if (typeof body.validityDays !== "undefined") {
-      validityDays = Math.trunc(UpdateQuoteRequestDto.parseNumber(body.validityDays));
-      if (!Number.isFinite(validityDays) || validityDays < 1 || validityDays > 180) {
-        return ["validityDays must be an integer between 1 and 180."];
-      }
-    }
+    const { validUntil, validityDays, error: validityError } = parseRequestedQuoteValidity(body.validUntil, body.validityDays);
+    if (validityError) return [validityError];
 
     let origin: QuoteOrigin | undefined;
     if (typeof body.origin !== "undefined") {
@@ -189,8 +188,8 @@ export class UpdateQuoteRequestDto {
         originalQuoteDate = null;
       } else {
         const raw = typeof body.originalQuoteDate === "string" ? body.originalQuoteDate.trim() : "";
-        const parsed = raw ? new Date(raw) : new Date(Number.NaN);
-        if (Number.isNaN(parsed.getTime())) return ["originalQuoteDate is invalid."];
+        const parsed = validUntil ? parseQuoteDate(raw) : new Date(raw);
+        if (!parsed || Number.isNaN(parsed.getTime())) return ["originalQuoteDate is invalid."];
         originalQuoteDate = parsed;
       }
     }
@@ -227,6 +226,7 @@ export class UpdateQuoteRequestDto {
         customerReference,
         commercialConditions,
         validityDays,
+        validUntil,
         origin,
         captureMethod,
         originalQuoteDate,

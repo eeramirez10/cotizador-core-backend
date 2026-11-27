@@ -1,3 +1,4 @@
+import { parseQuoteDate, parseRequestedQuoteValidity } from "../../utils/quote-validity";
 import { parseCustomerReference } from "../../utils/customer-reference";
 import {
   Currency,
@@ -18,7 +19,8 @@ interface CreateQuoteRequestDtoProps {
   paymentTerms: string;
   customerReference?: string | null;
   commercialConditions: string | null;
-  validityDays: number;
+  validityDays?: number;
+  validUntil?: Date;
   origin: QuoteOrigin;
   captureMethod: QuoteCaptureMethod;
   originalQuoteDate: Date | null;
@@ -40,7 +42,8 @@ export class CreateQuoteRequestDto {
   public readonly paymentTerms: string;
   public readonly customerReference?: string | null;
   public readonly commercialConditions: string | null;
-  public readonly validityDays: number;
+  public readonly validityDays?: number;
+  public readonly validUntil?: Date;
   public readonly origin: QuoteOrigin;
   public readonly captureMethod: QuoteCaptureMethod;
   public readonly originalQuoteDate: Date | null;
@@ -62,6 +65,7 @@ export class CreateQuoteRequestDto {
     this.customerReference = props.customerReference;
     this.commercialConditions = props.commercialConditions;
     this.validityDays = props.validityDays;
+    this.validUntil = props.validUntil;
     this.origin = props.origin;
     this.captureMethod = props.captureMethod;
     this.originalQuoteDate = props.originalQuoteDate;
@@ -133,14 +137,9 @@ export class CreateQuoteRequestDto {
       return ["commercialConditions must not exceed 5000 characters."];
     }
 
-    if (typeof body.validityDays === "undefined" || body.validityDays === null) {
-      return ["validityDays is required."];
-    }
-    const validityDaysInput = body.validityDays;
-    const validityDays = Math.trunc(CreateQuoteRequestDto.parseNumber(validityDaysInput));
-    if (!Number.isFinite(validityDays) || validityDays < 1 || validityDays > 180) {
-      return ["validityDays must be an integer between 1 and 180."];
-    }
+    const { validUntil, validityDays, error: validityError } = parseRequestedQuoteValidity(body.validUntil, body.validityDays);
+    if (validityError) return [validityError];
+    if (!validUntil && validityDays === undefined) return ["Selecciona la fecha de vigencia."];
 
     const originRaw =
       typeof body.origin === "string" && body.origin.trim().length > 0
@@ -161,7 +160,9 @@ export class CreateQuoteRequestDto {
 
     const originalQuoteDateRaw =
       typeof body.originalQuoteDate === "string" ? body.originalQuoteDate.trim() : "";
-    const originalQuoteDate = originalQuoteDateRaw ? new Date(originalQuoteDateRaw) : null;
+    const originalQuoteDate = originalQuoteDateRaw
+      ? (validUntil && captureMethodRaw === "EXCEL_IMPORT" ? parseQuoteDate(originalQuoteDateRaw) ?? null : new Date(originalQuoteDateRaw))
+      : null;
     if (originalQuoteDate && Number.isNaN(originalQuoteDate.getTime())) {
       return ["originalQuoteDate is invalid."];
     }
@@ -213,6 +214,7 @@ export class CreateQuoteRequestDto {
         customerReference,
         commercialConditions,
         validityDays,
+        validUntil,
         origin: originRaw as QuoteOrigin,
         captureMethod: captureMethodRaw as QuoteCaptureMethod,
         originalQuoteDate,

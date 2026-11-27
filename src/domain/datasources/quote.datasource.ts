@@ -58,7 +58,8 @@ export interface CreateQuoteDatasourceParams {
   paymentTerms: string;
   customerReference?: string | null;
   commercialConditions?: string | null;
-  validityDays: number;
+  validityDays?: number;
+  validUntil?: Date;
   branchId: string;
   customerId: string;
   customerContactId: string | null;
@@ -171,6 +172,7 @@ export interface UpdateQuoteDatasourceData {
   customerReference?: string | null;
   commercialConditions?: string | null;
   validityDays?: number;
+  validUntil?: Date;
   notes?: string | null;
   providedByUserId?: string | null;
   providedByNameSnapshot?: string | null;

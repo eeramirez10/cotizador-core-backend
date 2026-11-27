@@ -79,6 +79,7 @@ export class CreateQuoteUseCase {
       customerReference: dto.customerReference,
       commercialConditions: dto.commercialConditions,
       validityDays: dto.validityDays,
+      validUntil: dto.validUntil,
       branchId,
       customerId: dto.customerId,
       customerContactId: dto.customerContactId,

@@ -1,3 +1,4 @@
+import { assertQuoteNotExpired, resolveQuoteValidity } from "../../domain/utils/quote-validity";
 import { QuoteItemTextValidationError, validateQuoteItemTextFields } from "../../domain/utils/quote-item-text-fields";
 import { assertVerifiedLocalQuoteLinks } from "./local-product-erp-links";
 import {
@@ -270,11 +271,6 @@ const toQuoteListSummary = (row: QuoteListSummaryRow): QuoteListSummaryEntity =>
 
 const round4 = (value: number): number => Number(value.toFixed(4));
 const shouldMoveBackToQuoted = (status: string): boolean => status === "APPROVED" || status === "REJECTED";
-const addDaysToDateOnly = (baseDate: Date, days: number): Date => {
-  const dateOnly = new Date(Date.UTC(baseDate.getUTCFullYear(), baseDate.getUTCMonth(), baseDate.getUTCDate()));
-  dateOnly.setUTCDate(dateOnly.getUTCDate() + Math.max(0, days));
-  return dateOnly;
-};
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -402,6 +398,7 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
   }
 
   async createDraft(params: CreateQuoteDatasourceParams): Promise<QuoteEntity> {
+    const validity = resolveQuoteValidity(params);
     const quote = await prisma.$transaction(async (tx) => {
       if (params.whatsappLeadId) {
         const lead = await tx.whatsAppLead.findFirst({
@@ -436,8 +433,7 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
           paymentTerms: params.paymentTerms,
           customerReference: params.customerReference,
           commercialConditions: params.commercialConditions ?? null,
-          validityDays: params.validityDays,
-          validUntil: addDaysToDateOnly(params.exchangeRateDate, params.validityDays),
+          ...validity,
           branchId: params.branchId,
           customerId: params.customerId,
           customerContactId: params.customerContactId,
@@ -515,6 +511,10 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
               status: true,
               archivedAt: true,
               providedByUserId: true,
+              validUntil: true,
+              validityDays: true,
+              captureMethod: true,
+              originalQuoteDate: true,
               branchId: true,
             },
           })
@@ -532,6 +532,10 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
               status: true,
               archivedAt: true,
               providedByUserId: true,
+              validUntil: true,
+              validityDays: true,
+              captureMethod: true,
+              originalQuoteDate: true,
               branchId: true,
             },
           });
@@ -612,7 +616,7 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
       const subtotal = round4(params.items.reduce((sum, item) => sum + item.subtotal, 0));
       const tax = round4(subtotal * params.data.taxRate);
       const total = round4(subtotal + tax);
-      const validUntil = addDaysToDateOnly(params.data.exchangeRateDate, params.data.validityDays);
+      const validity = resolveQuoteValidity(params.data, { existing, submitting: params.action === "SUBMIT_FOR_APPROVAL" });
       const wasCreated = !existing;
 
       const quote = existing ?? await tx.quote.create({
@@ -636,8 +640,7 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
           paymentTerms: params.data.paymentTerms,
           customerReference: params.data.customerReference,
           commercialConditions: params.data.commercialConditions ?? null,
-          validityDays: params.data.validityDays,
-          validUntil,
+          ...validity,
           branchId: params.data.branchId,
           customerId: params.data.customerId,
           customerContactId: params.data.customerContactId,
@@ -777,8 +780,7 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
           paymentTerms: params.data.paymentTerms,
           customerReference: params.data.customerReference,
           commercialConditions: params.data.commercialConditions ?? null,
-          validityDays: params.data.validityDays,
-          validUntil,
+          ...validity,
           customerId: params.data.customerId,
           customerContactId: params.data.customerContactId,
           updatedByUserId: params.data.updatedByUserId,
@@ -958,7 +960,6 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
       const revisionNumber = (latestRevision?.revisionNumber ?? 0) + 1;
       const baseQuoteNumber = source.quoteNumber.replace(/-R\d+$/i, "");
       const quoteNumber = `${baseQuoteNumber}-R${String(revisionNumber).padStart(2, "0")}`;
-      const today = new Date();
 
       const revision = await tx.quote.create({
         data: {
@@ -981,7 +982,7 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
           customerReference: source.customerReference,
           commercialConditions: source.commercialConditions,
           validityDays: source.validityDays,
-          validUntil: addDaysToDateOnly(today, source.validityDays),
+          validUntil: source.validUntil,
           branchId: source.branchId,
           customerId: source.customerId,
           customerContactId: source.customerContactId,
@@ -1212,6 +1213,9 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
           taxRate: true,
           exchangeRateDate: true,
           validityDays: true,
+          validUntil: true,
+          captureMethod: true,
+          originalQuoteDate: true,
         },
       });
       if (!existing) return null;
@@ -1219,12 +1223,17 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
       const subtotal = Number(existing.subtotal.toString());
       const nextTaxRate =
         typeof params.data.taxRate === "number" ? params.data.taxRate : Number(existing.taxRate.toString());
-      const nextExchangeRateDate = params.data.exchangeRateDate ?? existing.exchangeRateDate;
-      const nextValidityDays =
-        typeof params.data.validityDays === "number" ? params.data.validityDays : existing.validityDays;
       const tax = round4(subtotal * nextTaxRate);
       const total = round4(subtotal + tax);
-      const validUntil = addDaysToDateOnly(nextExchangeRateDate, nextValidityDays);
+      const validity = params.data.validUntil !== undefined || params.data.validityDays !== undefined
+        ? resolveQuoteValidity({
+            validUntil: params.data.validUntil,
+            validityDays: params.data.validityDays,
+            exchangeRateDate: params.data.exchangeRateDate ?? existing.exchangeRateDate,
+            captureMethod: params.data.captureMethod ?? existing.captureMethod,
+            originalQuoteDate: params.data.originalQuoteDate === undefined ? existing.originalQuoteDate : params.data.originalQuoteDate,
+          }, { existing })
+        : undefined;
 
       await tx.quote.update({
         where: { id: existing.id },
@@ -1246,8 +1255,7 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
           paymentTerms: params.data.paymentTerms,
           customerReference: params.data.customerReference,
           commercialConditions: params.data.commercialConditions ?? null,
-          validityDays: params.data.validityDays,
-          validUntil,
+          ...validity,
           notes: params.data.notes,
           providedByUserId: params.data.providedByUserId,
           providedByNameSnapshot: params.data.providedByNameSnapshot,
@@ -1641,9 +1649,10 @@ export class PrismaQuoteDatasource implements QuoteDatasource {
           id: params.id,
           ...this.buildScopeWhere(params.scope),
         },
-        select: { id: true, rootQuoteId: true, previousVersionId: true, revisionNumber: true, erpQuoteNumber: true, erpOrderNumber: true },
+        select: { id: true, rootQuoteId: true, previousVersionId: true, revisionNumber: true, erpQuoteNumber: true, erpOrderNumber: true, validUntil: true, captureMethod: true },
       });
       if (!quote) return null;
+      if (params.status === "PENDING_APPROVAL" || params.status === "QUOTED") assertQuoteNotExpired(quote);
       if (params.status === "CANCELLED" && (quote.erpQuoteNumber || quote.erpOrderNumber)) {
         throw new Error("A quote linked to ERP cannot be cancelled.");
       }

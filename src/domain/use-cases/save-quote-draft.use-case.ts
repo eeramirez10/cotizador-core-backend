@@ -343,6 +343,7 @@ export class SaveQuoteDraftUseCase {
         customerReference: dto.quote.customerReference,
         commercialConditions: dto.quote.commercialConditions,
         validityDays: dto.quote.validityDays,
+        validUntil: dto.quote.validUntil,
         branchId: actor.branchId,
         customerId: dto.quote.customerId,
         customerContactId: dto.quote.customerContactId,

@@ -78,6 +78,7 @@ export class UpdateQuoteUseCase {
         customerReference: dto.customerReference,
         commercialConditions: dto.commercialConditions,
         validityDays: dto.validityDays,
+        validUntil: dto.validUntil,
         notes: dto.notes,
         ...(providerWasUpdated
           ? {
